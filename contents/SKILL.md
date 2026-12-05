@@ -1,61 +1,60 @@
 ---
 name: chained-agent-workflow
-description: >
-  Makes the planner the controlling agent for large coding tasks. Write a chain of worker and verifier stages, dispatch one ready wave at a time, and advance only when a handoff matches the stage contract. Use when planning a multi-step change, splitting work across agents, or when the user asks for a chained agent workflow.
+description: Plans a whole project as milestones of fenced stages and runs it as a chain of agents. A heavy planner writes the plan, interfaces and fences. Smaller executor agents each build one stage inside the files it owns and end with CHAIN_NEXT, CHAIN_WAIT, CHAIN_BLOCKED or CONTINUE_IN_SLOT. Progress shows in workflow/map.html. Use when starting or replanning a multi-agent project, or when a prompt contains YOU ARE HERE, a slot id (B2, B2-fix, M1-qa, M2-open, P-replan), a CHAIN_ block, or a workflow/plan.md stage.
 ---
 
-# chained-agent-workflow
+# Chained-agent workflow
 
-The planner owns the goal. Workers execute one stage. A verifier accepts the chain. The planner does not absorb a worker's transcript; it consumes the accepted handoff and decides the next wave.
+A heavy **planner** designs the whole project. Smaller **executors** build one stage each, inside rails the planner set. A human (or the session the human drives) passes each fence to the next agent. `workflow/map.html` is the single place a human reads progress.
 
-Read `references/chain-contract.md` before writing a chain. Read `references/roles.md` before the first dispatch.
+Skill directory = the folder holding this file. Copy templates from `templates/` and fill `<brackets>`. Execute `scripts/`; do not open them.
 
-## When to chain
+## Pick your role
 
-Chain the work when any of these are true:
+Read only the file for your role.
 
-- The task separates into research, implementation, and verification.
-- Two or more tracks can proceed because they do not write the same files.
-- Doing the whole task in the planner's context would bury the goal under tool output.
+| Signal in the prompt | Role | Open |
+|---|---|---|
+| `/chained-agent-workflow`, "start a workflow", no `workflow/plan.md` | Init planner (`P0`) | [planner.md](planner.md) |
+| `YOU ARE HERE: slot P-replan` | Replanner | [planner.md](planner.md) § Replan |
+| `YOU ARE HERE: slot <id>` (a build stage) | Executor | [executor.md](executor.md) |
+| Slot id ends in `-fix` | Fix slot | [roles/fix.md](roles/fix.md) |
+| Slot id ends in `-qa` | Milestone QA | [roles/qa.md](roles/qa.md) |
+| Slot id ends in `-open` | Interface writer | [roles/open.md](roles/open.md) |
+| "independent test sub-agent" / "review sub-agent" | Sub-agent | [templates/subagent-briefs.md](templates/subagent-briefs.md), return shape only |
+| `workflow/rulebook.md` exists in the repo | Legacy project | the project's own `.cursor/skills/chained-agent-workflow/` copy, not this one |
 
-Do the work in this session when it is one coherent edit with one check. A chain for a one-line change wastes the planner's judgment.
+If you cannot name your slot: ask at most 3 questions. Never guess a later stage.
 
-## Loop
+## When not to chain
 
-1. Restate the user's goal in one short paragraph. List unknowns that would change the chain. Ask only about those. Decide the rest and say what you decided.
-2. Write the chain using the contract in `references/chain-contract.md`. Show it before the first dispatch when it has more than one worker stage.
-3. Dispatch every stage whose dependencies are accepted, up to four stages in one wave. Stages in the same wave must not write the same files. Serialize them when they would.
-4. Judge each returned handoff against that stage's contract. Accept it, or reject it with the contract line that failed.
-5. On accept, record the handoff as the only input later stages may trust from that work.
-6. On reject, send the same stage back once with the failed contract line and the evidence. A second rejection stops the chain. Rewrite the remaining stages, or report the block.
-7. The final stage is the verifier in `references/roles.md`. End only after the verifier accepts, or after you report a rejection you will not override.
+One coherent change with one check fits in one session: do it there. A chain pays off when the work spans several modules, milestones a person can see, or more context than one agent holds.
 
-## Planner rules
+## Vocabulary (all roles)
 
-- Dispatch a stage before implementing it. The planner writes the contract; the worker does the stage.
-- Put the contract, the writable paths, and the proof command in the dispatch prompt. A worker starts with a clean context and cannot see this conversation.
-- Pass forward the accepted handoff summary, the paths that changed, and the decisions. Leave the worker's raw log behind.
-- Keep a wave at four stages or fewer. Split a larger wave.
-- Parallel writers need isolated checkouts (separate worktrees or separate cloud agents on their own branches). Shared checkouts run one writer at a time.
-- A verifier gets no write access. The planner does not "fix" a verifier rejection by declaring the chain done.
+- **Milestone**: a change a person can observe on a running system. Ends with a QA request, a `-qa` slot, human confirm, then replan and `-open`.
+- **Stage**: one module or feature slice with its own write set, done by one slot. Sized S / M / L. Size sets test effort only.
+- **Slot**: one agent session with an id. Families: `P` planner, `B` build, `<M>-qa`, `<M>-open`, `<id>-fix`. The product profile adds A / E / H / T / M / L and `<id>-close`. Never invent slots.
+- **Owns**: files the slot may write. **Reads**: contracts and interfaces it codes against. Everything else is off the slot's map.
+- **Contract**: an API spec or code interface file. `draft` (edited in place) until a second consumer is built on it, then `locked` (changes need a fix slot).
+- **GO ready**: the slot's own proof passed. **GO**: the human accepted it.
+- **latitude**: how much an executor may decide alone: `strict`, `logged`, `ask` (defined in [executor.md](executor.md)).
+- **Colors** (map and terminal blocks): grey not started, blue working, green done and tested, yellow issue waiting for a fix slot, red flaw that needs replanning.
 
-## Dispatch prompt
+## Law (all roles)
 
-Include all of these, in this order:
+1. **Smallest thing that passes** limits scope, never quality. Input validation, auth checks and error paths are part of done.
+2. Tests and checks are evidence: fix the code until they pass. Deleting, skipping or loosening a check to pass it voids the stage.
+3. Every security or correctness flaw you notice becomes a **finding**: fixed if inside Owns, otherwise recorded for the planner.
+4. Only planner slots change `workflow/plan.md`. A fix slot may edit its own stage entry after the human says yes.
+5. Raw evidence (logs, screenshots, outputs) goes in `workflow/evidence/` (gitignored). Artifacts stay at most 40 lines.
+6. Docs that state ports, commands or URLs read them from the real config. A copied value goes stale.
+7. Before your terminal block, update your own line in `workflow/map.html` (see [map/README.md](map/README.md)).
+8. End with exactly one terminal block from [templates/terminal-blocks.md](templates/terminal-blocks.md). Start the next stage only in a new slot.
 
-1. Role: `worker` or `verifier`.
-2. Stage id and the one outcome this stage owns.
-3. Inputs: paths, decisions, and accepted handoff summaries from earlier stages.
-4. Writable paths, and paths the stage must not touch.
-5. Done when: observable conditions, not a restatement of the task.
-6. Proof: the command, check, or inspection that demonstrates those conditions.
-7. The handoff shape from `references/chain-contract.md`. Require that shape as the final message.
+## Dispatch
 
-## Report
+Set in `workflow/lock.md`:
 
-When the verifier accepts, answer the user with:
-
-- The original goal, and whether it is met.
-- The chain: stage id, status, and the proof for each accepted stage.
-- What changed (paths or pull requests).
-- Risks the verifier named that are still open.
+- `paste` (default, works in Cursor and Claude Code): the human opens a new agent, picks the model the fence names, and pastes the fence.
+- `subagents` (Claude Code): when the human says go, their session launches each ready fence as a subagent with the fence's model. Parallel writers each get an isolated worktree. The terminal block returns to that session and is shown to the human.
